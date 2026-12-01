@@ -414,7 +414,7 @@
     { title: t('searchbydpe.headers.dpeDate'), key: 'dpe_date' },
     { title: t('searchbydpe.headers.dpeTag'), key: 'dpe_tag' },
     { title: t('searchbydpe.headers.habitableSurface'), key: 'habitable_surface' },
-    { title: t('searchbydpe.headers.parcelSurface'), key: 'parcel_surface', sortable: false },
+    { title: t('searchbydpe.headers.parcelSurface'), key: 'parcel_surface' },
     { title: t('searchbydpe.headers.buildingType'), key: 'building_type' },
     { title: t('searchbydpe.headers.buildingYear'), key: 'building_year' },
     { title: t('searchbydpe.headers.address'), key: 'address', sortable: false },

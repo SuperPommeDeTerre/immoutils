@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource/roboto": "^5.3",
     "@mdi/font": "7.4",
+    "@turf/turf": "^7.4",
     "pinia": "^4.1",
     "proj4": "^2.23",
     "vue": "^3.5",
