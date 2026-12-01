@@ -1,4 +1,5 @@
 // Store for the geocoding API from french gouvernment (see https://data.geopf.fr/geocodage/openapi)
+import * as turf from '@turf/turf'
 import { defineStore } from 'pinia'
 
 export interface ApiCadastreSearchCriterias {
@@ -69,6 +70,30 @@ export const useApiGeocodageStore = defineStore('api-geocodage', {
             numero: properties.numero || '',
             surface: properties.contenance || null,
             parcelId: parcelId || '',
+          }
+          return parcelInfoResult
+        })
+      return parcelInfo
+    },
+    async getParcelInfosFromCoordinates (lon: number, lat: number): Promise<ApiCadastreParcelInfo> {
+      const cadastreRequestParams = new URLSearchParams({
+        geom: JSON.stringify({
+          type: 'Polygon',
+          coordinates: turf.circle([lon, lat], 5, { units: 'm', steps: 5 }).geometry.coordinates,
+        }),
+        _limit: '2',
+      })
+      const parcelInfo = await fetch(`https://apicarto.ign.fr/api/cadastre/parcelle?${cadastreRequestParams.toString()}`)
+        .then(data => data.json())
+        .then(data => {
+          const properties = data.features[0]?.properties || {}
+          const parcelInfoResult: ApiCadastreParcelInfo = {
+            code_insee: properties.code_insee || '',
+            code_arr: properties.code_arr || '',
+            section: properties.section || '',
+            numero: properties.numero || '',
+            surface: properties.contenance || null,
+            parcelId: properties.idu || '',
           }
           return parcelInfoResult
         })

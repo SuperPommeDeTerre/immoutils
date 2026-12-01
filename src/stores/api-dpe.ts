@@ -1,7 +1,10 @@
 // Store for the DPE API from ADEME (see https://data.ademe.fr/datasets/dpe03existant/api-doc)
+import type { SortItem } from 'vuetify/lib/components/VDataTable/composables/sort.mjs'
 import { defineStore } from 'pinia'
 import proj4 from 'proj4'
-import { useApiGeocodageStore } from './api-geocodage'
+import { useApiGeocodageStore } from '@/stores/api-geocodage'
+
+const geocodageApiStore = useApiGeocodageStore()
 
 /**
  * Allewed DPE tags
@@ -217,16 +220,16 @@ function getBuildingTypeStringForAPIBefore2021_07_01 (buildingType: DpeBuildingT
 }
 
 function getBuildingTypeFromStringBefore2021_07_01 (buildingType: string): DpeBuildingType | string {
-  switch (buildingType) {
-    case 'Maison Individuelle': { return DpeBuildingType.HOUSE }
-    case 'Logement': { return DpeBuildingType.APARTMENT }
-    case 'Bâtiment collectif à usage principal d\'habitation': { return DpeBuildingType.BUILDING }
+  switch (buildingType.toLowerCase()) {
+    case 'maison individuelle': { return DpeBuildingType.HOUSE }
+    case 'logement': { return DpeBuildingType.APARTMENT }
+    case 'bâtiment collectif à usage principal d\'habitation': { return DpeBuildingType.BUILDING }
     default: { return buildingType }
   }
 }
 
 function getBuildingTypeFromString (buildingType: string): DpeBuildingType | string {
-  switch (buildingType) {
+  switch (buildingType.toLowerCase()) {
     case 'maison': { return DpeBuildingType.HOUSE }
     case 'appartement': { return DpeBuildingType.APARTMENT }
     case 'immeuble': { return DpeBuildingType.BUILDING }
@@ -265,7 +268,7 @@ async function rawApiResultToDpeResultBefore2021_07_01 (raw_result: any): Promis
   if (raw_result.geo_adresse) {
     // Only perform a lookup when address is defined
     const searchQueryParams = new URLSearchParams({ q: raw_result.geo_adresse })
-    await fetch(`https://api-adresse.data.gouv.fr/search/?${searchQueryParams.toString()}`)
+    await fetch(`https://data.geopf.fr/geocodage/search?${searchQueryParams.toString()}`)
       .then(response => response.json())
       .then(data => {
         if (data.features && data.features.length > 0) {
@@ -314,7 +317,7 @@ async function rawApiResultToDpeResultAfter2021_07_01 (raw_result: any): Promise
   if (!raw_result.coordonnee_cartographique_x_ban && !raw_result.coordonnee_cartographique_y_ban && raw_result.adresse_complete_brut) {
     // If no coordinates returned, then try to infer them from postal address
     const searchQueryParams = new URLSearchParams({ q: raw_result.adresse_complete_brut })
-    await fetch(`https://api-adresse.data.gouv.fr/search/?${searchQueryParams.toString()}`)
+    await fetch(`https://data.geopf.fr/geocodage/search?${searchQueryParams.toString()}`)
       .then(response => response.json())
       .then(data => {
         if (data.features && data.features.length > 0) {
@@ -345,11 +348,11 @@ async function rawApiResultToDpeResultAfter2021_07_01 (raw_result: any): Promise
   return returned_result
 }
 
-function formatSortingCriteria (key: string, order: string): string {
+function formatSortingCriteria (key: string, order: boolean | 'asc' | 'desc' | undefined): string {
   return `${order === 'desc' ? '-' : ''}${key}`
 }
 
-function getSortCriteriaForAPI (sorting_request: { key: string, order: 'asc' | 'desc' }[] | null, isBefore2021: boolean): string | null {
+function getSortCriteriaForAPI (sorting_request: SortItem[] | null, isBefore2021: boolean): string | null {
   let sortCriteria = null
   if (!sorting_request || sorting_request.length === 0) {
     return null
@@ -425,7 +428,7 @@ export interface DpeApiSearchCriterias {
   building_type?: string[] | null
   page: number
   itemsPerPage: number
-  sortBy?: { key: string, order: 'asc' | 'desc' }[] | null
+  sortBy?: SortItem[] | null
 }
 
 export const DPE_REPOSITORY_CHANGE_DATE = new Date('2021-07-01')
@@ -454,34 +457,6 @@ export const useApiDpeStore = defineStore('api-dpe', {
           .then(data => data.json())
           .then(async data => {
             return { total: data.total, items: await Promise.all(data.results.map((raw_result: any) => rawApiResultToDpeResultAfter2021_07_01(raw_result))) }
-          })
-          .then(async data => {
-            // Gets all the parcel ids from the DPE results
-            const formData = new FormData()
-            let csvContent = 'departmentcode,municipalitycode,lon,lat\n'
-            for (const itemData of data.items) {
-              csvContent += `${itemData.insee_code_ban?.slice(0, 2)},${itemData.insee_code_ban?.slice(2)},${itemData.longitude},${itemData.latitude}\n`
-            }
-            const csvBlob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-            formData.append('data', csvBlob)
-            formData.append('indexes', 'parcel')
-            formData.append('lon', 'lon')
-            formData.append('lat', 'lat')
-            formData.append('departmentcode', 'departmentcode')
-            formData.append('municipalitycode', 'municipalitycode')
-            formData.append('result_columns', 'result_id')
-            const csvResponse = await fetch('https://data.geopf.fr/geocodage/reverse/csv', {
-              method: 'POST',
-              body: formData,
-            })
-            const csvText = await csvResponse.text()
-            const responseLines = csvText.split('\n')
-            for (const [index, itemData] of data.items.entries()) {
-              const responseLine = responseLines[index + 1] // Skip header line
-              const responseColumns = responseLine.split(',')
-              itemData.parcel_id = responseColumns.at(-1) // Assuming result_id is the last column
-            }
-            return data
           }))
       }
       const resultsFromAllAPI = await Promise.all(promisesToWait)
@@ -490,6 +465,16 @@ export const useApiDpeStore = defineStore('api-dpe', {
         grandTotal += total
         return acc.concat(items)
       }, [] as DpeResult[])
+      const parcelInfosPromises: Promise<any>[] = []
+      for (const result of resultsFromAllAPI.flatMap(({ items }) => items)) {
+        const parcelInfoPromise = geocodageApiStore.getParcelInfosFromCoordinates(result.longitude, result.latitude)
+          .then(parcelInfo => {
+            result.parcel_surface = parcelInfo.surface
+            result.parcel_id = parcelInfo.parcelId
+          })
+        parcelInfosPromises.push(parcelInfoPromise)
+      }
+      await Promise.all(parcelInfosPromises)
       useApiDpeStore().dpe_established = mergedResults
       return { items: mergedResults, total: grandTotal }
     },

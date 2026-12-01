@@ -2,7 +2,7 @@
   <v-container fluid>
     <h1>{{ t('searchbydpe.title') }}</h1>
 
-    <v-form validate-on="submit lazy" @submit="loadDPEItems({ page: 1, itemsPerPage: itemsPerPage })" @submit.prevent="validateCriterias">
+    <v-form validate-on="submit lazy" @submit="options.page = 1; refresh()" @submit.prevent="validateCriterias">
       <v-container fluid>
         <v-row>
           <v-col cols="4">
@@ -207,6 +207,8 @@
                         </a>
 
                         <template v-else>{{ item.raw.dpe_number }}</template>
+
+                        ({{ item.raw.dpe_date.toLocaleDateString() }})
                       </v-list-item-subtitle>
                     </v-list-item>
                   </v-list>
@@ -224,16 +226,18 @@
 
                   <v-btn
                     :disabled="!item.raw.longitude || !item.raw.latitude || !item.raw.insee_code_ban"
+                    :href="getGeorisquesLink(item.raw)"
                     icon="mdi-alert"
+                    target="_blank"
                     :title="t('searchbydpe.results.viewGeorisques')"
-                    @click="openGeorisques(item.raw)"
                   />
 
                   <v-btn
                     :disabled="!item.raw.longitude || !item.raw.latitude"
+                    :href="getPricesMapLink(item.raw)"
                     icon="mdi-currency-eur"
+                    target="_blank"
                     :title="t('searchbydpe.results.viewPricesMap')"
-                    @click="openPricesMap(item.raw)"
                   />
                 </v-card-actions>
               </v-card>
@@ -262,7 +266,6 @@
 
     <template v-else>
       <v-data-table-server
-        v-if="firstSearchDone"
         v-model:sort-by="resultsSortBy"
         density="compact"
         fixed-header
@@ -275,6 +278,7 @@
         sort-asc-icon="mdi-sort-ascending"
         sort-desc-icon="mdi-sort-descending"
         sort-icon="mdi-swap-vertical"
+        :v-model:options="options"
         @update:items-per-page="changeItemPerPage"
         @update:options="loadDPEItems"
       >
@@ -349,17 +353,19 @@
               <v-btn
                 density="compact"
                 :disabled="!item.longitude || !item.latitude || !item.insee_code_ban"
+                :href="getGeorisquesLink(item)"
                 icon="mdi-alert"
+                target="_blank"
                 :title="t('searchbydpe.results.viewGeorisques')"
-                @click="openGeorisques(item)"
               />
 
               <v-btn
                 density="compact"
                 :disabled="!item.longitude || !item.latitude"
+                :href="getPricesMapLink(item)"
                 icon="mdi-currency-eur"
+                target="_blank"
                 :title="t('searchbydpe.results.viewPricesMap')"
-                @click="openPricesMap(item)"
               />
             </td>
           </tr>
@@ -393,11 +399,15 @@
   const buildingSurface = ref<number | null>(null)
   const totalDPEItems = ref(0)
   const itemsPerPage = ref(Number.parseInt(localStorage.getItem('lastUsedItemsPerPage') ?? '50'))
+  const resultsSortBy = ref<SortItem[]>([{ key: 'dpe_date', order: 'desc' }])
+  const options = ref<LoadDPEItemsParams>({
+    page: 1,
+    itemsPerPage: itemsPerPage.value,
+    sortBy: resultsSortBy.value,
+  })
 
   const dpeApiStore = useApiDpeStore()
   const geocodageApiStore = useApiGeocodageStore()
-
-  const resultsSortBy = ref<SortItem[]>([{ key: 'dpe_date', order: 'desc' }])
 
   const resultsHeaders = ref([
     { title: t('searchbydpe.headers.dpeNumber'), key: 'dpe_number' },
@@ -416,6 +426,11 @@
   watch(cityPostalCodes, (newVal, _oldVal) => localStorage.setItem('lastUsedPostalCodes', JSON.stringify(newVal)))
   watch(selectedCityName, (newVal, _oldVal) => localStorage.setItem('lastUsedCityName', newVal ?? ''))
   watch(itemsPerPage, (newVal, _oldVal) => localStorage.setItem('lastUsedItemsPerPage', newVal.toString()))
+
+  function refresh () {
+    firstSearchDone.value = true
+    loadDPEItems(options.value)
+  }
 
   // Sadly, the watch isn't fired with v-data-table-server, so we must handle the event on the table and change the value manually
   function changeItemPerPage (nbItemsPerPage: number) {
@@ -460,7 +475,7 @@
     return 'mdi-cancel'
   }
 
-  function openPricesMap (result: DpeResult) {
+  function getPricesMapLink (result: DpeResult) {
     const pricesMapURLParams = new URLSearchParams({
       onglet: 'carte',
       filtre: 'tous',
@@ -470,11 +485,10 @@
       lat: (result.latitude ?? 0).toString(),
       zoom: '16.00',
     })
-    window.open(`https://explore.data.gouv.fr/fr/immobilier?${pricesMapURLParams.toString()}`, '_blank')
-    return false
+    return `https://explore.data.gouv.fr/fr/immobilier?${pricesMapURLParams.toString()}`
   }
 
-  function openGeorisques (result: DpeResult) {
+  function getGeorisquesLink (result: DpeResult) {
     const georisqueURLParams = new URLSearchParams({
       'form-adresse': 'true',
       'isCadastre': 'false',
@@ -489,8 +503,7 @@
       'commune': result.city_name_ban ?? '',
       'adresse': `${result.street_number_ban ?? ''} ${result.street_name_ban}, ${result.postal_code_ban} ${result.city_name_ban ?? ''}`,
     })
-    window.open(`https://www.georisques.gouv.fr/mes-risques/connaitre-les-risques-pres-de-chez-moi/rapport2?${georisqueURLParams.toString()}`, '_blank')
-    return false
+    return `https://www.georisques.gouv.fr/mes-risques/connaitre-les-risques-pres-de-chez-moi/rapport2?${georisqueURLParams.toString()}`
   }
 
   function getCadastreLink (result: DpeResult) {
@@ -511,11 +524,10 @@
   interface LoadDPEItemsParams {
     page: number
     itemsPerPage: number
-    sortBy?: { key: string, order: 'asc' | 'desc' }[] | null
+    sortBy?: SortItem[] | null
   }
 
   function loadDPEItems ({ page, itemsPerPage, sortBy }: LoadDPEItemsParams) {
-    firstSearchDone.value = true
     loading.value = true
     void dpeApiStore.searchWithCriterias({
       city_name: selectedCityName.value ?? null,
